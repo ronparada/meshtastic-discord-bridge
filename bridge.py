@@ -36,6 +36,7 @@ bot = commands.Bot(command_prefix="!", intents=intents, help_command=None)
 # ── Globals ───────────────────────────────────────────────────────────────────
 
 mesh = None
+_mesh_lost = threading.Event()   # set when connection drops, cleared on reconnect
 
 # ── Channel maps ──────────────────────────────────────────────────────────────
 
@@ -158,8 +159,11 @@ def on_mesh_connection_established(interface, topic=pub.AUTO_TOPIC):
 
 
 def on_mesh_connection_lost(interface, topic=pub.AUTO_TOPIC):
+    global mesh
     print("[mesh] Connection lost")
     send_to_discord("🔴 Mesh bridge disconnected")
+    mesh = None
+    _mesh_lost.set()   # wake the mesh thread so it retries
 
 
 # ── Discord → Mesh ────────────────────────────────────────────────────────────
@@ -401,9 +405,18 @@ def start_mesh():
             else:
                 mesh = meshtastic.tcp_interface.TCPInterface(config.TCP_HOST)
             print("[mesh] Ready")
-            break
+            _mesh_lost.clear()
+            _mesh_lost.wait()          # block here — wakes up when connection drops
+            print("[mesh] Reconnecting in 5s...")
+            time.sleep(5)
         except Exception as e:
             print(f"[mesh] Connection failed: {e} — retrying in 5s")
+            try:
+                if mesh:
+                    mesh.close()
+            except Exception:
+                pass
+            mesh = None
             time.sleep(5)
 
 
