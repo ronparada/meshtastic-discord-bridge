@@ -167,6 +167,10 @@ def on_mesh_connection_lost(interface, topic=pub.AUTO_TOPIC):
 @bot.event
 async def on_ready():
     print(f"[discord] Logged in as {bot.user}")
+    # If mesh was already connected before Discord finished logging in, send the online message now
+    if mesh:
+        await asyncio.sleep(1)
+        send_to_discord("🟢 Meshtastic bridge online")
 
 
 @bot.event
