@@ -6,6 +6,8 @@ Prefix system (type in Discord):
   [longfast] message    → sends on LongFast (CH0, public)
   [csusb] message       → sends on csusb (CH1, private)
   [cybercrew] message   → sends on CyberCrew (CH2, private)
+  [sos] message         → sends on SOS (CH3, emergency)
+  [test] message        → sends on Testing (CH4, sandbox)
   @WIO message          → DM to WioTracker
   @TDCK message         → DM to T-Deck
   message (no prefix)   → defaults to the Discord channel you're typing in
@@ -42,6 +44,8 @@ MESH_CHANNEL_NAMES = {
     0: "LongFast",
     1: "csusb",
     2: "CyberCrew",
+    3: "SOS",
+    4: "Testing",
 }
 
 # mesh channel emoji labels
@@ -49,6 +53,8 @@ MESH_CHANNEL_EMOJI = {
     0: "📡",   # LongFast — public
     1: "🎓",   # csusb
     2: "🔒",   # CyberCrew — private
+    3: "🆘",   # SOS — emergency
+    4: "🧪",   # Testing — sandbox
 }
 
 # text prefix → mesh channel index
@@ -59,6 +65,11 @@ PREFIX_TO_CHANNEL = {
     "cybercrew": 2,
     "crew":      2,
     "cc":        2,
+    "sos":       3,
+    "emergency": 3,
+    "test":      4,
+    "testing":   4,
+    "tst":       4,
 }
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
@@ -83,6 +94,10 @@ def find_node_by_short(short_name):
 
 def get_discord_channel_id(mesh_ch):
     """Map mesh channel index to the right Discord channel ID."""
+    if mesh_ch == 4 and config.TESTING_CHANNEL_ID:
+        return config.TESTING_CHANNEL_ID
+    if mesh_ch == 3 and config.SOS_CHANNEL_ID:
+        return config.SOS_CHANNEL_ID
     if mesh_ch == 2 and config.CYBERCREW_CHANNEL_ID:
         return config.CYBERCREW_CHANNEL_ID
     if mesh_ch == 1 and config.CSUSB_CHANNEL_ID:
@@ -124,11 +139,11 @@ def on_mesh_message(packet, interface):
         is_dm  = to_id and to_id != "^all" and not str(to_id).startswith("^")
 
         if is_dm:
-            label        = f"📩 **{sender}** (DM): {text}"
-            discord_ch   = config.DISCORD_CHANNEL_ID
+            label      = f"📩 **{sender}** (DM): {text}"
+            discord_ch = config.DISCORD_CHANNEL_ID
         else:
-            label        = f"{emoji} **{sender}** [{ch_name}]{hop_label}: {text}"
-            discord_ch   = get_discord_channel_id(mesh_ch)
+            label      = f"{emoji} **{sender}** [{ch_name}]{hop_label}: {text}"
+            discord_ch = get_discord_channel_id(mesh_ch)
 
         send_to_discord_channel(discord_ch, label)
         print(f"[mesh→discord] {sender} [{ch_name}]: {text}")
@@ -161,10 +176,12 @@ async def on_message(message: discord.Message):
 
     ch_id      = message.channel.id
     is_main    = ch_id == config.DISCORD_CHANNEL_ID
-    is_csusb   = bool(config.CSUSB_CHANNEL_ID)   and ch_id == config.CSUSB_CHANNEL_ID
+    is_csusb   = bool(config.CSUSB_CHANNEL_ID)    and ch_id == config.CSUSB_CHANNEL_ID
     is_crew    = bool(config.CYBERCREW_CHANNEL_ID) and ch_id == config.CYBERCREW_CHANNEL_ID
+    is_sos     = bool(config.SOS_CHANNEL_ID)       and ch_id == config.SOS_CHANNEL_ID
+    is_testing = bool(config.TESTING_CHANNEL_ID)   and ch_id == config.TESTING_CHANNEL_ID
 
-    if not (is_main or is_csusb or is_crew):
+    if not (is_main or is_csusb or is_crew or is_sos or is_testing):
         await bot.process_commands(message)
         return
 
@@ -195,7 +212,7 @@ async def on_message(message: discord.Message):
             )
             return
 
-    # ── Channel prefix: [csusb] hello ────────────────────────────────────────
+    # ── Channel prefix: [sos] hello ──────────────────────────────────────────
     elif content.startswith("["):
         m = re.match(r'^\[(\w+)\]\s*(.*)', content, re.DOTALL)
         if m:
@@ -205,13 +222,17 @@ async def on_message(message: discord.Message):
             if mesh_ch is None:
                 await message.channel.send(
                     f"⚠️ Unknown channel `{prefix}`. "
-                    f"Valid options: `longfast` `lf` `csusb` `cybercrew` `crew` `cc`"
+                    f"Valid options: `longfast` `lf` `csusb` `cybercrew` `crew` `cc` `sos` `test` `testing`"
                 )
                 return
 
     # ── Default: route based on which Discord channel ─────────────────────────
     if mesh_ch is None:
-        if is_crew:
+        if is_sos:
+            mesh_ch = 3
+        elif is_testing:
+            mesh_ch = 4
+        elif is_crew:
             mesh_ch = 2
         elif is_csusb:
             mesh_ch = 1
@@ -286,7 +307,7 @@ async def status_cmd(ctx):
             f"**Bridge status:** 🟢 Online\n"
             f"**Nodes seen:** {node_count}\n"
             f"**Connected via:** {config.CONNECTION_TYPE.upper()} ({conn})\n"
-            f"**Channels:** 📡 LongFast [0] · 🎓 csusb [1] · 🔒 CyberCrew [2]"
+            f"**Channels:** 📡 LongFast [0] · 🎓 csusb [1] · 🔒 CyberCrew [2] · 🆘 SOS [3] · 🧪 Testing [4]"
         )
     else:
         await ctx.send("**Bridge status:** 🔴 Mesh not connected")
@@ -305,7 +326,7 @@ async def ping_cmd(ctx):
             await asyncio.sleep(0.5)
         except Exception as e:
             await ctx.send(f"⚠️ Failed on {ch_name}: {e}")
-    await ctx.send("📶 Ping sent on LongFast, csusb, and CyberCrew.")
+    await ctx.send("📶 Ping sent on all 5 channels.")
 
 
 @bot.command(name="map")
@@ -344,6 +365,8 @@ async def help_cmd(ctx):
         "`[longfast] message` or `[lf] message` — LongFast (public)\n"
         "`[csusb] message` — csusb (private)\n"
         "`[cybercrew] message` or `[crew] message` — CyberCrew (private)\n"
+        "`[sos] message` or `[emergency] message` — SOS (emergency)\n"
+        "`[test] message` or `[testing] message` — Testing (sandbox)\n"
         "_(no prefix)_ — uses the Discord channel you're typing in\n\n"
         "**📩 Direct messages:**\n"
         "`@WIO message` — DM to WioTracker\n"
