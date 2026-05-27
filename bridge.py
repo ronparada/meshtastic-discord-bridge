@@ -136,8 +136,10 @@ def on_mesh_message(packet, interface):
         emoji     = MESH_CHANNEL_EMOJI.get(mesh_ch, "📡")
 
         # Check if this is a DM (to field is a specific node, not broadcast)
-        to_id  = packet.get("to", "")
-        is_dm  = to_id and to_id != "^all" and not str(to_id).startswith("^")
+        # Meshtastic broadcast address is 0xFFFFFFFF (4294967295) or "^all"
+        to_id  = packet.get("to", 0xFFFFFFFF)
+        is_dm  = (to_id not in (0xFFFFFFFF, "^all", "", 0)
+                  and not str(to_id).startswith("^"))
 
         if is_dm:
             label      = f"📩 **{sender}** (DM): {text}"
